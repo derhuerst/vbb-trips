@@ -4,6 +4,7 @@ const test = require('tape-catch')
 const filter = require('stream-filter')
 
 const data = require('.')
+const compute = require('./build')
 
 const assertValidTimestamp = (test, t) => {
 	test.equal(typeof t, 'number')
@@ -11,6 +12,42 @@ const assertValidTimestamp = (test, t) => {
 }
 
 
+
+test('only merge departures with the same shape', (t) => {
+	const shapes = ['007', '008', '007', '', undefined]
+	// The first two trips leave at the same time but take different paths.
+	const hours = [0, 0, 2, 3, 4]
+	const trips = shapes.map((shape_id, i) => ({
+		trip_id: String(i), route_id: 'r', service_id: 's', shape_id
+	}))
+	const rows = {
+		routes: [{route_id: 'r', route_type: '700', agency_id: 'a'}],
+		calendar_dates: [{service_id: 's', date: '20240101', exception_type: '1'}],
+		trips,
+		stop_times: trips.flatMap(({trip_id}) => ['a', 'b'].map((stop_id, i) => ({
+			trip_id, stop_id, stop_sequence: String(i),
+			arrival_time: `0${hours[trip_id]}:0${i}:00`,
+			departure_time: `0${hours[trip_id]}:0${i}:00`
+		})))
+	}
+	const readFile = async function* (file) {
+		yield* rows[file] || []
+	}
+
+	compute(readFile).then(({routeSchedules}) => {
+		const schedules = Object.values(routeSchedules)
+		const midnight = Date.parse('2024-01-01T00:00:00+01:00') / 1000
+		t.equal(schedules.length, 3)
+		t.equal(new Set(schedules.map(s => s.route.id)).size, 1, 'same route ID')
+		t.equal(new Set(schedules.map(s => s.id)).size, 1, 'same schedule ID')
+		for (const [shape, offsets] of [['007', [0, 2]], ['008', [0]], [undefined, [3, 4]]]) {
+			const schedule = schedules.find(s => s.shape === shape)
+			t.ok(schedule, 'schedule for shape ' + shape)
+			if (schedule) t.deepEqual(schedule.starts, offsets.map(h => midnight + h * 3600))
+		}
+		t.end()
+	}).catch(t.fail)
+})
 
 test('load single line', (t) => {
 	t.plan(5)
