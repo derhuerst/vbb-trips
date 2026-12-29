@@ -24,8 +24,6 @@ const readTrips = require('./read-trips')
 const srcDir = path.join(__dirname, 'data')
 const destDir = path.join(__dirname, '..', 'data')
 
-const readFile = file => readCsv(path.join(srcDir, file + '.csv'))
-
 const TIMEZONE = 'Europe/Berlin'
 
 const unknownErr = (itemType, itemId, refType, refId) => {
@@ -42,7 +40,7 @@ const waitForFinish = (writable) => new Promise((resolve, reject) => {
 
 const roundTo = (v, p) => parseFloat(v.toFixed(p))
 
-;(async () => {
+const compute = async (readFile) => {
 	console.info('Reading lines, trips and services.')
 	const lines = await readLines(readFile)
 	let trips = await readTrips(readFile)
@@ -100,7 +98,10 @@ const roundTo = (v, p) => parseFloat(v.toFixed(p))
 				line.id, // prevent two lines per route
 				...sched.stops
 			].join('\xff'))
-			let routeSchedule = routeSchedules[routeId]
+			// Trips can share stops and timings but follow different paths.
+			// Keep the public IDs stable and group their starts by shape.
+			const key = JSON.stringify([routeId, trip.shapeId])
+			let routeSchedule = routeSchedules[key]
 			if (routeSchedule) {
 				for (const date of dates) {
 					const t = resolveTime(TIMEZONE, date, ref.start)
@@ -109,8 +110,9 @@ const roundTo = (v, p) => parseFloat(v.toFixed(p))
 					}
 				}
 			} else {
-				routeSchedule = routeSchedules[routeId] = {
+				routeSchedule = routeSchedules[key] = {
 					id: sched.id,
+					shape: trip.shapeId,
 					route: {
 						type: 'route',
 						id: routeId,
@@ -131,6 +133,13 @@ const roundTo = (v, p) => parseFloat(v.toFixed(p))
 			}
 		}
 	}
+
+	return {lines, routeSchedules}
+}
+
+const build = async () => {
+	const readFile = file => readCsv(path.join(srcDir, file + '.csv'))
+	const {lines, routeSchedules} = await compute(readFile)
 
 	console.info('Writing lines.')
 	let convert = ndjson.stringify()
@@ -155,8 +164,13 @@ const roundTo = (v, p) => parseFloat(v.toFixed(p))
 	}
 	convert.end()
 	await waitForFinish(dest)
-})()
-.catch((err) => {
-	console.error(err)
-	process.exit(1)
-})
+}
+
+if (require.main === module) {
+	build().catch((err) => {
+		console.error(err)
+		process.exit(1)
+	})
+}
+
+module.exports = compute

@@ -54,10 +54,17 @@ data.schedules()
 
 This will give you `schedule` objects in the [*Friendly Public Transport Format*](https://github.com/public-transport/friendly-public-transport-format).
 
+When available, `schedule.shape` is the GTFS `shape_id` string for all departures
+in `schedule.starts`. Use it with [vbb-shapes](https://github.com/derhuerst/vbb-shapes)
+from the same feed. Trips with the same stops and timings but different shapes
+have separate schedules, so a route ID can occur with more than one shape.
+Trips without a shape ID are grouped separately and omit `shape`.
+
 ```js
 {
 	type: 'schedule',
 	id: 'Z2txwLd',
+	shape: '694',
 	route: {
 		type: 'route',
 		id: 'Z2txwLd',
